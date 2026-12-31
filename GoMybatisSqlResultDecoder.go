@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/timandy/GoMybatis/v7/utils"
@@ -36,12 +37,12 @@ func (it GoMybatisSqlResultDecoder) Decode(resultMap map[string]*ResultProperty,
 		}
 		// base type convert
 		if isBasicType(resultV.Type()) {
-			basicTypeName := resultV.Type().Name()
+			basicTypeName := resultV.Type().String()
 			for _, s := range sqlResult[0] {
 				var b = strings.Builder{}
 				if isStringInJson(basicTypeName) || (resultV.Kind() == reflect.Struct) {
 					b.WriteString("\"")
-					b.Write(s)
+					b.Write(normalizeDateTime(s, basicTypeName))
 					b.WriteString("\"")
 				} else if isBoolInJson(basicTypeName) {
 					b.Write(toBoolString(s))
@@ -176,6 +177,17 @@ func isStringInJson(typeName string) bool {
 		typeName == "*time.Time"
 }
 
+// normalizeDateTime converts zone-less SQL DATETIME values for time.Time targets.
+// Preserve RFC3339 offsets, ordinary strings and errors for malformed input.
+func normalizeDateTime(value []byte, typeName string) []byte {
+	if (typeName == "time.Time" || typeName == "*time.Time") && len(value) >= len(Adapter_FormateDate) && value[10] == ' ' {
+		if stamp, err := time.ParseInLocation(Adapter_FormateDate, string(value), time.Local); err == nil {
+			return stamp.AppendFormat(nil, time.RFC3339Nano)
+		}
+	}
+	return value
+}
+
 func isBoolInJson(typeName string) bool {
 	return typeName == "bool" ||
 		typeName == "*bool"
@@ -198,7 +210,7 @@ func makeJsonObjBytes(resultMap map[string]*ResultProperty, sqlData map[string][
 			if len(sqlV) == 0 {
 				return []byte("null")
 			} else if isString {
-				return []byte("\"" + encodeStringValue(sqlV) + "\"")
+				return []byte("\"" + encodeStringValue(normalizeDateTime(sqlV, basicTypeName)) + "\"")
 			} else if isBool {
 				return toBoolString(sqlV)
 			} else {
@@ -234,6 +246,7 @@ func makeJsonObjBytes(resultMap map[string]*ResultProperty, sqlData map[string][
 			} else {
 				if isStringInJson(resultMapItem.LangType) {
 					isStringType = true
+					sqlV = normalizeDateTime(sqlV, resultMapItem.LangType)
 				} else if isBoolInJson(resultMapItem.LangType) {
 					isBoolType = true
 				}
@@ -245,6 +258,7 @@ func makeJsonObjBytes(resultMap map[string]*ResultProperty, sqlData map[string][
 			} else {
 				if isStringInJson((*v).String()) {
 					isStringType = true
+					sqlV = normalizeDateTime(sqlV, (*v).String())
 				} else if isBoolInJson((*v).String()) {
 					isBoolType = true
 				}
