@@ -412,3 +412,47 @@ func Benchmark_Ignore_Case_Underscores(b *testing.B) {
 //	}
 //	fmt.Println(result)
 //}
+
+func TestDecodeSQLDateTime(t *testing.T) {
+	const text = "2023-09-28 06:33:54.123456"
+	want := time.Date(2023, 9, 28, 6, 33, 54, 123456000, time.Local)
+	decoder := GoMybatisSqlResultDecoder{}
+	rows := []map[string][]byte{{"created": []byte(text)}}
+
+	var stamp time.Time
+	assert.NoError(t, decoder.Decode(nil, rows, &stamp))
+	assert.True(t, stamp.Equal(want))
+
+	var stamps []time.Time
+	assert.NoError(t, decoder.Decode(nil, rows, &stamps))
+	assert.Len(t, stamps, 1)
+	if len(stamps) == 1 {
+		assert.True(t, stamps[0].Equal(want))
+	}
+
+	var item struct {
+		Created *time.Time
+		Label   string
+	}
+	rows[0]["label"] = []byte(text)
+	assert.NoError(t, decoder.Decode(nil, rows, &item))
+	assert.Equal(t, text, item.Label)
+	if assert.NotNil(t, item.Created) {
+		assert.True(t, item.Created.Equal(want))
+	}
+}
+
+func TestDecodeSQLDateTimeFormats(t *testing.T) {
+	decoder := GoMybatisSqlResultDecoder{}
+	for _, text := range []string{"2023-09-28 06:33:54", "2023-09-28T06:33:54+08:00"} {
+		var item struct{ Created time.Time }
+		fields := map[string]*ResultProperty{"created": {LangType: "time.Time"}}
+		rows := []map[string][]byte{{"created": []byte(text)}}
+		if err := decoder.Decode(fields, rows, &item); err != nil {
+			t.Fatal(err)
+		}
+		assert.Equal(t, "2023-09-28 06:33:54", item.Created.Format(Adapter_FormateDate))
+	}
+	var stamp time.Time
+	assert.Error(t, decoder.Decode(nil, []map[string][]byte{{"created": []byte("bad-date")}}, &stamp))
+}
